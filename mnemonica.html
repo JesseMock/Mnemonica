@@ -562,7 +562,7 @@ var STACK = ["4C", "2H", "7D", "3C", "4H", "6D", "AS", "5H", "9S", "2S", "QH", "
     if (cfg.how === 'live') {
       var ln = (cfg.to - cfg.from + 1) * cfg.passes;
       var msg = ln + (ln === 1 ? ' question. ' : ' questions. ');
-      if (!RecAPI) msg += 'This browser cannot hear you, so you will hear the question and then the answer. ';
+      if (!RecAPI) msg += 'This browser cannot hear you (on iPhone, only Safari can), so you will hear the question and then the answer. ';
       else if (STANDALONE) msg += 'If the mic does nothing, open this page in Safari instead of the Home Screen icon. ';
       msg += 'Tap play, then say each answer.';
       if (!live.on) elHint.textContent = msg;
@@ -785,7 +785,7 @@ var STACK = ["4C", "2H", "7D", "3C", "4H", "6D", "AS", "5H", "9S", "2S", "QH", "
   }
 
   var live = { on: false, started: false, tok: 0, queue: [], cur: null, right: 0, wrong: 0, done: 0, total: 0,
-    sinceMissed: 0, drain: null, recent: [], tapMode: false, noMic: false, pending: null, L: null, tapWait: null, dont: null, onlyMissed: false };
+    sinceMissed: 0, drain: null, recent: [], tapMode: false, noMic: false, silent: 0, pending: null, L: null, tapWait: null, dont: null, onlyMissed: false };
 
   function setHeard(t) { elHeard.textContent = t; }
   function showSpeak(on) { elSpeak.hidden = !on; elSpeak.disabled = false; elSpeak.textContent = 'Tap here, then say your answer'; }
@@ -848,7 +848,8 @@ var STACK = ["4C", "2H", "7D", "3C", "4H", "6D", "AS", "5H", "9S", "2S", "QH", "
       clearTimeout(noTap);
       try {
         rec = new RecAPI();
-        rec.lang = 'en-US'; rec.continuous = true; rec.interimResults = true; rec.maxAlternatives = 3;
+        // One answer per round: continuous listening is unreliable on iPhone Safari. onend starts it again while time is left.
+        rec.lang = 'en-US'; rec.continuous = false; rec.interimResults = true; rec.maxAlternatives = 3;
         rec.onstart = function () { gotStart = true; setHeard('Listening...'); };
         rec.onresult = function (e) {
           if (done) return;
@@ -890,16 +891,48 @@ var STACK = ["4C", "2H", "7D", "3C", "4H", "6D", "AS", "5H", "9S", "2S", "QH", "
     return { start: start, promise: promise, abort: function () { finish({ status: 'abort' }); } };
   }
 
+  // Plain words for a microphone or speech error, shown on screen.
+  function micProblem(reason) {
+    switch (reason) {
+      case 'not-allowed':
+        return 'The microphone is blocked. In Safari tap aA, then Website Settings, Microphone, Allow.';
+      case 'service-not-allowed':
+        return 'Speech recognition is off. On iPhone turn on Settings, General, Keyboard, Enable Dictation, then reload this page.';
+      case 'audio-capture':
+        return 'No microphone was found, or another app (a call, a recording) is using it.';
+      case 'network':
+        return 'Speech recognition needs an internet connection, and it could not reach the service.';
+      case 'nostart':
+        return 'The microphone did not start. Check that Dictation is on (Settings, General, Keyboard) and the mic is allowed for this site.';
+      case 'start':
+        return 'This browser refused to start listening.';
+      default:
+        return 'The microphone stopped with the error "' + (reason || 'unknown') + '".';
+    }
+  }
+
   async function listenOnce(item) {
     if (!RecAPI || live.noMic) return { status: 'nomic' };
     var L, r;
     if (!live.tapMode) {
+      // Give the phone a moment to switch from playing sound to recording.
+      if ((await waitMs(500, false)) === 'abort') return { status: 'abort' };
       L = makeListener(item, cfg.gap, false);
       live.L = L; L.start();
       r = await L.promise; live.L = null;
-      if (r.status !== 'error') return r;
-      live.tapMode = true;
-      setHeard('');
+      if (r.status === 'none') {
+        live.silent++;
+        if (live.silent < 2) return r;
+        // Two rounds in a row heard nothing: ask for a tap before each answer from now on.
+        live.tapMode = true;
+        setHeard('Nothing heard twice in a row, so now you tap before each answer.');
+      } else if (r.status !== 'error') {
+        live.silent = 0;
+        return r;
+      } else {
+        live.tapMode = true;
+        setHeard(micProblem(r.reason) + ' Trying tap-to-answer instead.');
+      }
     }
     L = makeListener(item, cfg.gap, true);
     live.L = L;
@@ -913,7 +946,7 @@ var STACK = ["4C", "2H", "7D", "3C", "4H", "6D", "AS", "5H", "9S", "2S", "QH", "
     r = await L.promise; live.L = null; live.tapWait = null; showSpeak(false);
     if (r.status === 'error') {
       live.noMic = true;
-      elHint.textContent = 'The microphone is not working here. Check Safari: tap aA, Website Settings, Microphone, Allow. You will hear the answer after each question.';
+      elHint.textContent = micProblem(r.reason) + ' Until then you will hear the answer after each question.';
       return { status: 'nomic' };
     }
     return r;
@@ -1012,7 +1045,7 @@ var STACK = ["4C", "2H", "7D", "3C", "4H", "6D", "AS", "5H", "9S", "2S", "QH", "
     live.queue = items; live.total = items.length;
     live.right = 0; live.wrong = 0; live.done = 0; live.sinceMissed = 0;
     live.drain = null; live.cur = null; live.recent = []; live.started = true;
-    live.tapMode = false; live.noMic = false;
+    live.tapMode = false; live.noMic = false; live.silent = 0;
   }
   function onPlayLive() {
     if (live.on) { pauseLive('Paused. Tap play to carry on.'); return; }
