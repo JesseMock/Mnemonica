@@ -176,7 +176,7 @@ select, input[type="number"] {
   border: 1.5px solid var(--line);
   border-radius: 12px;
 }
-select:disabled { opacity: 0.5; }
+select:disabled, input:disabled { opacity: 0.5; }
 .chips { display: flex; flex-wrap: wrap; gap: 8px; }
 .chip {
   min-height: 40px;
@@ -188,6 +188,13 @@ select:disabled { opacity: 0.5; }
   font-variant-numeric: tabular-nums;
 }
 .chip:active { background: var(--raised); }
+.chip.on { background: var(--raised); border-color: currentColor; }
+.chip.suit { font-size: 1.15em; min-width: 48px; }
+.chip.suit.red { color: #ff7d86; }
+.suitlist { display: grid; gap: 8px; }
+.suitlist .lab { color: var(--muted); font-size: 0.9rem; }
+.suitlist .grid { padding: 0; grid-template-columns: repeat(auto-fill, minmax(84px, 1fr)); }
+.suitlist .sbtn { cursor: default; }
 
 /* Stack list */
 .stack { background: var(--surface); border: 1.5px solid var(--line); border-radius: 14px; }
@@ -289,6 +296,16 @@ select:disabled { opacity: 0.5; }
         <option value="mix">Quiz: mixed</option>
       </select>
     </div>
+    <div class="field">
+      <label for="suit">Cards</label>
+      <select id="suit">
+        <option value="">By position (From and To below)</option>
+        <option value="C">Clubs only (13 cards)</option>
+        <option value="H">Hearts only (13 cards)</option>
+        <option value="S">Spades only (13 cards)</option>
+        <option value="D">Diamonds only (13 cards)</option>
+      </select>
+    </div>
     <div class="row2">
       <div class="field">
         <label for="order">Order</label>
@@ -336,6 +353,16 @@ select:disabled { opacity: 0.5; }
       <button class="chip" type="button" data-r="14-26">14–26</button>
       <button class="chip" type="button" data-r="27-39">27–39</button>
       <button class="chip" type="button" data-r="40-52">40–52</button>
+    </div>
+    <div class="chips" id="suitChips" aria-label="One suit">
+      <button class="chip suit" type="button" data-s="C" aria-label="Clubs only">♣︎</button>
+      <button class="chip suit red" type="button" data-s="H" aria-label="Hearts only">♥︎</button>
+      <button class="chip suit" type="button" data-s="S" aria-label="Spades only">♠︎</button>
+      <button class="chip suit red" type="button" data-s="D" aria-label="Diamonds only">♦︎</button>
+    </div>
+    <div class="suitlist" id="suitList" hidden>
+      <span class="lab" id="suitLab"></span>
+      <div class="grid" id="suitGrid"></div>
     </div>
     <div class="pile">
       <div class="pilehead"><b>Sound check</b><span id="testText">Hear a beep and a spoken card</span></div>
@@ -387,10 +414,11 @@ var STACK = ["4C", "2H", "7D", "3C", "4H", "6D", "AS", "5H", "9S", "2S", "QH", "
   var player = $('player');
   var elPos = $('posNum'), elCard = $('card'), elBar = $('barFill'), elCardOf = $('cardOf'), elTime = $('time');
   var elPlay = $('play'), elPrev = $('prev'), elNext = $('next'), elHint = $('hint');
-  var elHow = $('how'), elMode = $('mode'), elOrder = $('order'), elGap = $('gap'), elFrom = $('from'), elTo = $('to'), elPasses = $('passes');
+  var elHow = $('how'), elMode = $('mode'), elOrder = $('order'), elGap = $('gap'), elFrom = $('from'), elTo = $('to'), elPasses = $('passes'), elSuit = $('suit');
 
   // ---- Settings ----
-  var DEFAULTS = { how: 'live', mode: 'n2c', order: 'seq', gap: 6, from: 1, to: 52, passes: 1 };
+  var DEFAULTS = { how: 'live', mode: 'n2c', order: 'seq', gap: 6, from: 1, to: 52, passes: 1, suit: '' };
+  var SUIT_NAME = { C: 'clubs', D: 'diamonds', H: 'hearts', S: 'spades' };
   var cfg = loadCfg();
   function clampInt(v, lo, hi, d) { v = parseInt(v, 10); return isNaN(v) ? d : Math.max(lo, Math.min(hi, v)); }
   function loadCfg() {
@@ -406,7 +434,8 @@ var STACK = ["4C", "2H", "7D", "3C", "4H", "6D", "AS", "5H", "9S", "2S", "QH", "
       gap: clampInt(c.gap, 2, 10, DEFAULTS.gap),
       from: clampInt(c.from, 1, 52, DEFAULTS.from),
       to: clampInt(c.to, 1, 52, DEFAULTS.to),
-      passes: clampInt(c.passes, 1, 5, DEFAULTS.passes)
+      passes: clampInt(c.passes, 1, 5, DEFAULTS.passes),
+      suit: SUIT_NAME[c.suit] ? c.suit : ''
     };
     if (o.from > o.to) { var t = o.from; o.from = o.to; o.to = t; }
     if (o.how === 'live' && o.mode === 'study') o.mode = 'n2c';
@@ -419,12 +448,40 @@ var STACK = ["4C", "2H", "7D", "3C", "4H", "6D", "AS", "5H", "9S", "2S", "QH", "
     elMode.options[0].disabled = cfg.how === 'live';
     elGap.disabled = cfg.how === 'track' && cfg.mode === 'study';
     $('pileBox').hidden = cfg.how !== 'live';
+    elSuit.value = cfg.suit;
+    elFrom.disabled = elTo.disabled = !!cfg.suit;
+    showSuitList();
+    Array.prototype.forEach.call(document.querySelectorAll('.chip'), function (b) {
+      var s = b.getAttribute('data-s'), r = b.getAttribute('data-r');
+      b.classList.toggle('on', s ? s === cfg.suit : (!cfg.suit && r === cfg.from + '-' + cfg.to));
+    });
+  }
+  // A list of the chosen suit's cards with their positions, in stack order.
+  function showSuitList() {
+    var box = $('suitList'), g = $('suitGrid');
+    box.hidden = !cfg.suit;
+    if (!cfg.suit) return;
+    $('suitLab').textContent = 'The ' + SUIT_NAME[cfg.suit] + ' in stack order:';
+    g.innerHTML = basePositions(cfg).map(function (p) {
+      var code = STACK[p - 1];
+      return '<div class="sbtn"><b>' + p + '</b><span class="cd' + (isRed(code) ? ' red' : '') + '">' + rankOf(code) + SUIT[code.charAt(1)] + '</span></div>';
+    }).join('');
+  }
+  // The positions to practise: one suit's 13 cards in stack order, or the From to To range.
+  function basePositions(c) {
+    var out = [], p;
+    if (c.suit) {
+      for (p = 1; p <= 52; p++) if (STACK[p - 1].charAt(1) === c.suit) out.push(p);
+    } else {
+      for (p = c.from; p <= c.to; p++) out.push(p);
+    }
+    return out;
   }
   function readCfg() {
     var oldHow = cfg.how;
     cfg = normalise({
       how: elHow.value, mode: elMode.value, order: elOrder.value, gap: elGap.value,
-      from: elFrom.value, to: elTo.value, passes: elPasses.value
+      from: elFrom.value, to: elTo.value, passes: elPasses.value, suit: elSuit.value
     });
     saveCfg(); showCfg();
     resetLive();
@@ -435,10 +492,13 @@ var STACK = ["4C", "2H", "7D", "3C", "4H", "6D", "AS", "5H", "9S", "2S", "QH", "
     }
     markDirty();
   }
-  [elHow, elMode, elOrder, elGap, elFrom, elTo, elPasses].forEach(function (el) { el.addEventListener('change', readCfg); });
+  [elHow, elMode, elOrder, elGap, elFrom, elTo, elPasses, elSuit].forEach(function (el) { el.addEventListener('change', readCfg); });
   Array.prototype.forEach.call(document.querySelectorAll('.chip'), function (b) {
     b.addEventListener('click', function () {
+      var s = b.getAttribute('data-s');
+      if (s) { elSuit.value = cfg.suit === s ? '' : s; readCfg(); return; }
       var r = b.getAttribute('data-r').split('-');
+      elSuit.value = '';
       elFrom.value = r[0]; elTo.value = r[1]; readCfg();
     });
   });
@@ -489,8 +549,7 @@ var STACK = ["4C", "2H", "7D", "3C", "4H", "6D", "AS", "5H", "9S", "2S", "QH", "
     return a;
   }
   function makeCycles(c) {
-    var base = [], cycles = [], p, pass;
-    for (p = c.from; p <= c.to; p++) base.push(p);
+    var base = basePositions(c), cycles = [], pass;
     for (pass = 1; pass <= c.passes; pass++) {
       var order = c.order === 'rand' ? shuffle(base.slice()) : base;
       for (var k = 0; k < order.length; k++) {
@@ -501,7 +560,7 @@ var STACK = ["4C", "2H", "7D", "3C", "4H", "6D", "AS", "5H", "9S", "2S", "QH", "
     return cycles;
   }
   function estimateSeconds(c) {
-    var count = (c.to - c.from + 1) * c.passes;
+    var count = basePositions(c).length * c.passes;
     var gap = c.mode === 'study' ? STUDY_GAP : c.gap;
     return LEAD + count * (gap + 0.65 + 1.25 + PAD);
   }
@@ -560,8 +619,8 @@ var STACK = ["4C", "2H", "7D", "3C", "4H", "6D", "AS", "5H", "9S", "2S", "QH", "
   function markDirty() {
     dirty = true;
     if (cfg.how === 'live') {
-      var ln = (cfg.to - cfg.from + 1) * cfg.passes;
-      var msg = ln + (ln === 1 ? ' question. ' : ' questions. ');
+      var ln = basePositions(cfg).length * cfg.passes;
+      var msg = (cfg.suit ? 'All the ' + SUIT_NAME[cfg.suit] + ', ' : '') + ln + (ln === 1 ? ' question. ' : ' questions. ');
       if (!RecAPI) msg += 'This browser cannot hear you (on iPhone, only Safari can), so you will hear the question and then the answer. ';
       else if (STANDALONE) msg += 'If the mic does nothing, open this page in Safari instead of the Home Screen icon. ';
       msg += 'Tap play, then say each answer.';
@@ -571,7 +630,7 @@ var STACK = ["4C", "2H", "7D", "3C", "4H", "6D", "AS", "5H", "9S", "2S", "QH", "
     }
     if (!busy) {
       var est = estimateSeconds(cfg);
-      var n = (cfg.to - cfg.from + 1) * cfg.passes;
+      var n = basePositions(cfg).length * cfg.passes;
       if (est > MAX_SECONDS) {
         elHint.textContent = 'That is about ' + Math.round(est / 60) + ' minutes. Use fewer cards or passes.';
       } else {
@@ -736,7 +795,7 @@ var STACK = ["4C", "2H", "7D", "3C", "4H", "6D", "AS", "5H", "9S", "2S", "QH", "
   function mkKey(item) { return item.dir + ':' + item.pos; }
   function keyItem(k) { var p = k.split(':'); return { dir: p[0], pos: parseInt(p[1], 10) }; }
   function pileKeys() { return Object.keys(missed).sort(function (a, b) { return missed[a].t - missed[b].t; }); }
-  function inRange(k) { var p = keyItem(k).pos; return p >= cfg.from && p <= cfg.to; }
+  function inRange(k) { var p = keyItem(k).pos; return cfg.suit ? STACK[p - 1].charAt(1) === cfg.suit : (p >= cfg.from && p <= cfg.to); }
   function updatePile() {
     var n = pileKeys().length;
     elPileText.textContent = n ? n + (n === 1 ? ' item' : ' items') : 'Empty';
@@ -1223,6 +1282,7 @@ var STACK = ["4C", "2H", "7D", "3C", "4H", "6D", "AS", "5H", "9S", "2S", "QH", "
     b.setAttribute('aria-label', 'Start at position ' + (i + 1));
     b.innerHTML = '<b>' + (i + 1) + '</b><span class="cd' + (isRed(code) ? ' red' : '') + '">' + rankOf(code) + SUIT[code.charAt(1)] + '</span>';
     b.addEventListener('click', function () {
+      elSuit.value = '';
       elFrom.value = i + 1;
       if (parseInt(elTo.value, 10) < i + 1) elTo.value = 52;
       readCfg();
