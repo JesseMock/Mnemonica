@@ -177,6 +177,10 @@ select, input[type="number"] {
   border-radius: 12px;
 }
 select:disabled, input:disabled { opacity: 0.5; }
+.field .lab { font-size: 0.72rem; font-weight: 600; letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); }
+.stepper { display: grid; grid-template-columns: 46px minmax(0, 1fr) 46px; align-items: center; gap: 4px; }
+.stepper .btn { min-height: 46px; padding: 0; font-size: 1.3rem; touch-action: manipulation; }
+.stepper output { text-align: center; font-weight: 600; white-space: nowrap; font-variant-numeric: tabular-nums; }
 .chips { display: flex; flex-wrap: wrap; gap: 8px; }
 .chip {
   min-height: 40px;
@@ -223,6 +227,7 @@ select:disabled, input:disabled { opacity: 0.5; }
 .stage.wrong .card { box-shadow: 0 0 0 4px var(--bad), 0 10px 24px rgba(0, 0, 0, 0.45); }
 .stage.right .pos .num { color: var(--ok); }
 .stage.wrong .pos .num { color: var(--bad); }
+.mictext { margin: 0; color: var(--muted); font-size: 0.9rem; overflow-wrap: anywhere; }
 .liverow { display: grid; gap: 10px; }
 .btn {
   min-height: 52px;
@@ -315,16 +320,12 @@ select:disabled, input:disabled { opacity: 0.5; }
         </select>
       </div>
       <div class="field">
-        <label for="gap">Time to answer</label>
-        <select id="gap">
-          <option value="2">2 seconds</option>
-          <option value="3">3 seconds</option>
-          <option value="4">4 seconds</option>
-          <option value="5">5 seconds</option>
-          <option value="6">6 seconds</option>
-          <option value="8">8 seconds</option>
-          <option value="10">10 seconds</option>
-        </select>
+        <span class="lab" id="gapLab">Time to answer</span>
+        <div class="stepper" role="group" aria-labelledby="gapLab">
+          <button class="btn" id="gapDown" type="button" aria-label="Less time">−</button>
+          <output id="gapVal" aria-live="polite">6 sec</output>
+          <button class="btn" id="gapUp" type="button" aria-label="More time">+</button>
+        </div>
       </div>
     </div>
     <div class="row3">
@@ -367,6 +368,11 @@ select:disabled, input:disabled { opacity: 0.5; }
     <div class="pile">
       <div class="pilehead"><b>Sound check</b><span id="testText">Hear a beep and a spoken card</span></div>
       <button class="btn" id="testSnd" type="button">Test the sound</button>
+    </div>
+    <div class="pile">
+      <div class="pilehead"><b>Microphone check</b></div>
+      <p class="mictext" id="micText" role="status">Tap the button, then say any card out loud.</p>
+      <button class="btn" id="testMic" type="button">Test the microphone</button>
     </div>
     <div class="pile" id="pileBox">
       <div class="pilehead"><b>Missed pile</b><span id="pileText">Empty</span></div>
@@ -414,11 +420,12 @@ var STACK = ["4C", "2H", "7D", "3C", "4H", "6D", "AS", "5H", "9S", "2S", "QH", "
   var player = $('player');
   var elPos = $('posNum'), elCard = $('card'), elBar = $('barFill'), elCardOf = $('cardOf'), elTime = $('time');
   var elPlay = $('play'), elPrev = $('prev'), elNext = $('next'), elHint = $('hint');
-  var elHow = $('how'), elMode = $('mode'), elOrder = $('order'), elGap = $('gap'), elFrom = $('from'), elTo = $('to'), elPasses = $('passes'), elSuit = $('suit');
+  var elHow = $('how'), elMode = $('mode'), elOrder = $('order'), elFrom = $('from'), elTo = $('to'), elPasses = $('passes'), elSuit = $('suit');
 
   // ---- Settings ----
   var DEFAULTS = { how: 'live', mode: 'n2c', order: 'seq', gap: 6, from: 1, to: 52, passes: 1, suit: '' };
   var SUIT_NAME = { C: 'clubs', D: 'diamonds', H: 'hearts', S: 'spades' };
+  var GAP_MIN = 2, GAP_MAX = 20;
   var cfg = loadCfg();
   function clampInt(v, lo, hi, d) { v = parseInt(v, 10); return isNaN(v) ? d : Math.max(lo, Math.min(hi, v)); }
   function loadCfg() {
@@ -431,7 +438,7 @@ var STACK = ["4C", "2H", "7D", "3C", "4H", "6D", "AS", "5H", "9S", "2S", "QH", "
       how: c.how === 'track' ? 'track' : 'live',
       mode: MODE_LABEL[c.mode] ? c.mode : DEFAULTS.mode,
       order: c.order === 'rand' ? 'rand' : 'seq',
-      gap: clampInt(c.gap, 2, 10, DEFAULTS.gap),
+      gap: clampInt(c.gap, GAP_MIN, GAP_MAX, DEFAULTS.gap),
       from: clampInt(c.from, 1, 52, DEFAULTS.from),
       to: clampInt(c.to, 1, 52, DEFAULTS.to),
       passes: clampInt(c.passes, 1, 5, DEFAULTS.passes),
@@ -443,10 +450,9 @@ var STACK = ["4C", "2H", "7D", "3C", "4H", "6D", "AS", "5H", "9S", "2S", "QH", "
   }
   function saveCfg() { try { localStorage.setItem('mnemonica.cfg', JSON.stringify(cfg)); } catch (e) {} }
   function showCfg() {
-    elHow.value = cfg.how; elMode.value = cfg.mode; elOrder.value = cfg.order; elGap.value = String(cfg.gap);
+    elHow.value = cfg.how; elMode.value = cfg.mode; elOrder.value = cfg.order; showGap();
     elFrom.value = cfg.from; elTo.value = cfg.to; elPasses.value = String(cfg.passes);
     elMode.options[0].disabled = cfg.how === 'live';
-    elGap.disabled = cfg.how === 'track' && cfg.mode === 'study';
     $('pileBox').hidden = cfg.how !== 'live';
     elSuit.value = cfg.suit;
     elFrom.disabled = elTo.disabled = !!cfg.suit;
@@ -477,10 +483,24 @@ var STACK = ["4C", "2H", "7D", "3C", "4H", "6D", "AS", "5H", "9S", "2S", "QH", "
     }
     return out;
   }
+  // Time to answer. A change counts from the next question and never restarts a running voice quiz.
+  function showGap() {
+    var off = cfg.how === 'track' && cfg.mode === 'study';
+    $('gapVal').textContent = off ? 'Not used' : cfg.gap + ' sec';
+    $('gapDown').disabled = off || cfg.gap <= GAP_MIN;
+    $('gapUp').disabled = off || cfg.gap >= GAP_MAX;
+  }
+  function changeGap(d) {
+    cfg.gap = clampInt(cfg.gap + d, GAP_MIN, GAP_MAX, DEFAULTS.gap);
+    saveCfg(); showGap();
+    if (cfg.how !== 'live') markDirty();
+  }
+  $('gapDown').addEventListener('click', function () { changeGap(-1); });
+  $('gapUp').addEventListener('click', function () { changeGap(1); });
   function readCfg() {
     var oldHow = cfg.how;
     cfg = normalise({
-      how: elHow.value, mode: elMode.value, order: elOrder.value, gap: elGap.value,
+      how: elHow.value, mode: elMode.value, order: elOrder.value, gap: cfg.gap,
       from: elFrom.value, to: elTo.value, passes: elPasses.value, suit: elSuit.value
     });
     saveCfg(); showCfg();
@@ -492,7 +512,7 @@ var STACK = ["4C", "2H", "7D", "3C", "4H", "6D", "AS", "5H", "9S", "2S", "QH", "
     }
     markDirty();
   }
-  [elHow, elMode, elOrder, elGap, elFrom, elTo, elPasses, elSuit].forEach(function (el) { el.addEventListener('change', readCfg); });
+  [elHow, elMode, elOrder, elFrom, elTo, elPasses, elSuit].forEach(function (el) { el.addEventListener('change', readCfg); });
   Array.prototype.forEach.call(document.querySelectorAll('.chip'), function (b) {
     b.addEventListener('click', function () {
       var s = b.getAttribute('data-s');
@@ -844,7 +864,7 @@ var STACK = ["4C", "2H", "7D", "3C", "4H", "6D", "AS", "5H", "9S", "2S", "QH", "
   }
 
   var live = { on: false, started: false, tok: 0, queue: [], cur: null, right: 0, wrong: 0, done: 0, total: 0,
-    sinceMissed: 0, drain: null, recent: [], tapMode: false, noMic: false, silent: 0, pending: null, L: null, tapWait: null, dont: null, onlyMissed: false };
+    sinceMissed: 0, drain: null, recent: [], tapMode: false, noMic: false, silent: 0, pending: null, L: null, tapWait: null, dont: null, onlyMissed: false, why: '', prime: null, primeStop: null, primed: false };
 
   function setHeard(t) { elHeard.textContent = t; }
   function showSpeak(on) { elSpeak.hidden = !on; elSpeak.disabled = false; elSpeak.textContent = 'Tap here, then say your answer'; }
@@ -881,13 +901,40 @@ var STACK = ["4C", "2H", "7D", "3C", "4H", "6D", "AS", "5H", "9S", "2S", "QH", "
     var p = live.pending; live.pending = null; live.dont = null; live.tapWait = null;
     if (p) p('abort');
     try { player.pause(); } catch (e) {}
+    if (live.primeStop) live.primeStop();
     if (live.L) { live.L.abort(); live.L = null; }
     showSpeak(false);
   }
 
+  // Tell iPhone this page both plays and records. Without it, sound playback can keep the microphone silent.
+  function audioMode(type) { try { if (navigator.audioSession) navigator.audioSession.type = type; } catch (e) {} }
+
+  // Turn the microphone on once inside the Play tap, so iPhone asks for permission there and not in the middle of a question.
+  function primeMic() {
+    return new Promise(function (res) {
+      var rec, done = false, to;
+      function fin(v) {
+        if (done) return; done = true; clearTimeout(to);
+        if (live.primeStop === stop) live.primeStop = null;
+        if (rec) { rec.onstart = rec.onerror = rec.onend = null; try { rec.abort(); } catch (e) {} }
+        res(v);
+      }
+      function stop() { fin('abort'); }
+      live.primeStop = stop;
+      to = setTimeout(function () { fin('nostart'); }, 20000);
+      try {
+        rec = new RecAPI(); rec.lang = 'en-US';
+        rec.onstart = function () { live.primed = true; fin('ok'); };
+        rec.onerror = function (e) { fin((e && e.error) || 'error'); };
+        rec.onend = function () { fin('nostart'); };
+        rec.start();
+      } catch (e) { fin('start'); }
+    });
+  }
+
   // One listening round for one question.
   function makeListener(item, secs, wantTap) {
-    var rec = null, done = false, timer = null, deb = null, noTap = null, heard = '', gotStart = false, endAt = 0, res;
+    var rec = null, done = false, timer = null, deb = null, noTap = null, heard = '', before = '', gotStart = false, endAt = 0, res;
     var promise = new Promise(function (r) { res = r; });
     function finish(r) {
       if (done) return; done = true;
@@ -902,22 +949,46 @@ var STACK = ["4C", "2H", "7D", "3C", "4H", "6D", "AS", "5H", "9S", "2S", "QH", "
       var v = heard ? judge(item, heard) : 'none';
       finish({ status: v === 'right' ? 'right' : heard ? 'wrong' : 'none', heard: heard });
     }
+    function drop() {
+      if (!rec) return;
+      rec.onresult = rec.onerror = rec.onend = rec.onstart = null;
+      try { rec.abort(); } catch (e) {}
+      rec = null;
+    }
+    // The answer time counts from when the microphone is really on, not from when it was asked for.
+    function begun() {
+      if (gotStart) return;
+      gotStart = true;
+      clearTimeout(timer);
+      endAt = Date.now() + secs * 1000;
+      timer = setTimeout(timeUp, secs * 1000);
+      setHeard('Listening...');
+      if (wantTap) elSpeak.textContent = 'Listening...';
+    }
     function start() {
       if (done || rec) return;
       clearTimeout(noTap);
+      timer = setTimeout(timeUp, 5000);
+      open();
+    }
+    // A new recognizer each time: iPhone Safari often stays deaf when an old one is started again.
+    function open() {
+      if (done) return;
+      drop();
       try {
         rec = new RecAPI();
-        // One answer per round: continuous listening is unreliable on iPhone Safari. onend starts it again while time is left.
+        // One answer per round: continuous listening is unreliable on iPhone Safari. onend opens another while time is left.
         rec.lang = 'en-US'; rec.continuous = false; rec.interimResults = true; rec.maxAlternatives = 3;
-        rec.onstart = function () { gotStart = true; setHeard('Listening...'); };
+        rec.onstart = begun;
         rec.onresult = function (e) {
           if (done) return;
-          gotStart = true;
+          begun();
           var parts = [], i, k, last = e.results[e.results.length - 1];
           for (i = 0; i < e.results.length; i++) parts.push(e.results[i][0].transcript);
-          heard = parts.join(' ').trim();
+          var now = parts.join(' ').trim();
+          heard = (before + ' ' + now).trim();
           setHeard('\u201c' + heard + '\u201d');
-          var cands = [heard, last[0].transcript];
+          var cands = [heard, now, last[0].transcript];
           for (k = 1; k < last.length; k++) cands.push(last[k].transcript);
           var vs = cands.map(function (c) { return judge(item, c); });
           clearTimeout(deb);
@@ -936,17 +1007,16 @@ var STACK = ["4C", "2H", "7D", "3C", "4H", "6D", "AS", "5H", "9S", "2S", "QH", "
         };
         rec.onend = function () {
           if (done) return;
-          if (Date.now() < endAt - 1200) { try { rec.start(); } catch (x) {} }
+          before = heard;
+          if (!gotStart || Date.now() < endAt - 700) setTimeout(open, 200);
         };
-        endAt = Date.now() + secs * 1000;
         rec.start();
-        timer = setTimeout(timeUp, secs * 1000 + 300);
       } catch (e) {
         finish({ status: 'error', reason: 'start' });
       }
     }
     live.dont = forceFn;
-    if (wantTap) noTap = setTimeout(function () { if (!rec) finish({ status: 'none', heard: '' }); }, 25000);
+    if (wantTap) noTap = setTimeout(function () { if (!rec) finish({ status: 'none', heard: '' }); }, Math.max(4, secs) * 1000);
     return { start: start, promise: promise, abort: function () { finish({ status: 'abort' }); } };
   }
 
@@ -984,22 +1054,22 @@ var STACK = ["4C", "2H", "7D", "3C", "4H", "6D", "AS", "5H", "9S", "2S", "QH", "
         if (live.silent < 2) return r;
         // Two rounds in a row heard nothing: ask for a tap before each answer from now on.
         live.tapMode = true;
-        setHeard('Nothing heard twice in a row, so now you tap before each answer.');
+        live.why = 'Nothing heard twice in a row. ';
       } else if (r.status !== 'error') {
         live.silent = 0;
         return r;
       } else {
         live.tapMode = true;
-        setHeard(micProblem(r.reason) + ' Trying tap-to-answer instead.');
+        live.why = micProblem(r.reason) + ' ';
       }
     }
     L = makeListener(item, cfg.gap, true);
     live.L = L;
-    elHint.textContent = 'Tap the big button, then say your answer.';
+    elHint.textContent = live.why + 'Tap the button below, then say your answer.';
     showSpeak(true);
     live.tapWait = function () {
       live.tapWait = null;
-      elSpeak.disabled = true; elSpeak.textContent = 'Listening...';
+      elSpeak.disabled = true; elSpeak.textContent = 'Starting the microphone...';
       L.start();
     };
     r = await L.promise; live.L = null; live.tapWait = null; showSpeak(false);
@@ -1036,6 +1106,13 @@ var STACK = ["4C", "2H", "7D", "3C", "4H", "6D", "AS", "5H", "9S", "2S", "QH", "
   }
 
   async function liveLoop(tok) {
+    if (live.prime) {
+      elHint.textContent = 'Turning the microphone on. Tap Allow if your phone asks.';
+      var got = await live.prime; live.prime = null;
+      if (tok !== live.tok) return;
+      if (got === 'ok') elHint.textContent = 'Say your answer after each question.';
+      else { live.noMic = true; elHint.textContent = micProblem(got) + ' Until then you will hear the answer after each question. To try again, tap pause, then play.'; }
+    }
     while (tok === live.tok) {
       var item = live.cur || nextItem();
       if (!item) { finishLive(); return; }
@@ -1095,7 +1172,7 @@ var STACK = ["4C", "2H", "7D", "3C", "4H", "6D", "AS", "5H", "9S", "2S", "QH", "
       }
     } catch (e) {}
   }
-  function releaseWake() { try { if (wake) { wake.release(); wake = null; } } catch (e) {} }
+  function releaseWake() { audioMode('auto'); try { if (wake) { wake.release(); wake = null; } } catch (e) {} }
 
   function initLive() {
     var items;
@@ -1104,7 +1181,7 @@ var STACK = ["4C", "2H", "7D", "3C", "4H", "6D", "AS", "5H", "9S", "2S", "QH", "
     live.queue = items; live.total = items.length;
     live.right = 0; live.wrong = 0; live.done = 0; live.sinceMissed = 0;
     live.drain = null; live.cur = null; live.recent = []; live.started = true;
-    live.tapMode = false; live.noMic = false; live.silent = 0;
+    live.tapMode = false; live.noMic = false; live.silent = 0; live.why = '';
   }
   function onPlayLive() {
     if (live.on) { pauseLive('Paused. Tap play to carry on.'); return; }
@@ -1114,6 +1191,8 @@ var STACK = ["4C", "2H", "7D", "3C", "4H", "6D", "AS", "5H", "9S", "2S", "QH", "
       initLive();
       if (!live.total) { elHint.textContent = 'Nothing to practise yet.'; live.started = false; syncLive(); return; }
     }
+    live.prime = null;
+    if (RecAPI) { audioMode('play-and-record'); if (!live.primed || live.noMic) { live.noMic = false; live.prime = primeMic(); } }
     live.on = true;
     elHint.textContent = live.tapMode ? 'Tap the big button before each answer.' : 'Say your answer after each question.';
     holdWake();
@@ -1177,6 +1256,38 @@ var STACK = ["4C", "2H", "7D", "3C", "4H", "6D", "AS", "5H", "9S", "2S", "QH", "
       }).catch(function (e) { t.textContent = 'Blocked: ' + (e && e.name ? e.name : 'unknown') + '. Hang up any call and try again.'; });
       syncLive();
     } catch (e) { t.textContent = 'Could not play: ' + e.message; }
+  });
+  $('testMic').addEventListener('click', function () {
+    var t = $('micText'), b = this, rec, to, started = false, sound = false, words = '', err = '';
+    if (live.on) pauseLive('Paused for the microphone check. Tap play to carry on.');
+    try { player.pause(); } catch (e) {}
+    if (!RecAPI) { t.textContent = 'This browser cannot hear you. On iPhone, open this page in the Safari app.'; return; }
+    function end() {
+      if (!b.disabled) return;
+      clearTimeout(to); b.disabled = false; audioMode('auto');
+      if (rec) { rec.onstart = rec.onsoundstart = rec.onspeechstart = rec.onresult = rec.onerror = rec.onend = null; try { rec.abort(); } catch (e) {} }
+      if (words) t.textContent = 'It works. I heard: \u201c' + words + '\u201d';
+      else if (err && err !== 'no-speech' && err !== 'aborted') t.textContent = micProblem(err) + ' (' + err + ')';
+      else if (!started) t.textContent = micProblem('nostart') + ' (nostart)';
+      else if (sound) t.textContent = 'The microphone hears sound, but no words came back. (no-words)';
+      else t.textContent = 'The microphone turned on but heard only silence. (silence)';
+    }
+    b.disabled = true; t.textContent = 'Turning the microphone on. Tap Allow if your phone asks.';
+    audioMode('play-and-record');
+    to = setTimeout(end, 20000);
+    try {
+      rec = new RecAPI(); rec.lang = 'en-US'; rec.interimResults = true;
+      rec.onstart = function () { started = true; t.textContent = 'Listening. Say a card now.'; clearTimeout(to); to = setTimeout(end, 8000); };
+      rec.onsoundstart = rec.onspeechstart = function () { sound = true; };
+      rec.onresult = function (e) {
+        var last = e.results[e.results.length - 1];
+        words = last[0].transcript.trim(); t.textContent = '\u201c' + words + '\u201d';
+        if (last.isFinal) end();
+      };
+      rec.onerror = function (e) { err = (e && e.error) || 'error'; };
+      rec.onend = end;
+      rec.start();
+    } catch (e) { err = 'start'; end(); }
   });
   elSpeak.addEventListener('click', function () { if (live.tapWait) live.tapWait(); });
   elDont.addEventListener('click', function () {
