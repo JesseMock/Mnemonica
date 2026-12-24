@@ -793,6 +793,12 @@ var STACK = ["4C", "2H", "7D", "3C", "4H", "6D", "AS", "5H", "9S", "2S", "QH", "
         else if (/^(10|[2-9])[\u2663\u2666\u2665\u2660]$/.test(tok)) { r = tok.slice(0, -1) === '10' ? 'T' : tok.charAt(0); s = SUIT_WORDS[tok.slice(-1)]; }
       }
     }
+    var at = -1;
+    for (i = 0; i < w.length && at < 0; i++) if (SUIT_WORDS[w[i]] !== undefined) at = i;
+    for (i = at - 1; i >= 0; i--) {
+      if (RANK_WORDS[w[i]] !== undefined) { r = RANK_WORDS[w[i]]; break; }
+      if (/^(10|[2-9])$/.test(w[i])) { r = w[i] === '10' ? 'T' : w[i]; break; }
+    }
     if (r === null) for (i = 0; i < w.length; i++) if (RANK_HOMO[w[i]] !== undefined) { r = RANK_HOMO[w[i]]; break; }
     return { r: r, s: s };
   }
@@ -803,7 +809,9 @@ var STACK = ["4C", "2H", "7D", "3C", "4H", "6D", "AS", "5H", "9S", "2S", "QH", "
       var code = STACK[item.pos - 1];
       return (c.r === code.charAt(0) && c.s === code.charAt(1)) ? 'right' : 'wrong';
     }
-    var n = parseNumber(text);
+    var w = words(text), cut = 0;
+    w.forEach(function (x, i) { if (SUIT_WORDS[x] !== undefined) cut = i + 1; });
+    var n = parseNumber(w.slice(cut).join(' '));
     if (n === null) return 'partial';
     return n === item.pos ? 'right' : 'wrong';
   }
@@ -832,12 +840,15 @@ var STACK = ["4C", "2H", "7D", "3C", "4H", "6D", "AS", "5H", "9S", "2S", "QH", "
   }
 
   // Short sounds and single clips as wave files.
-  var urlCache = {};
+  var urlCache = {}, wordEnd = {};
   function clipUrl(key) {
     if (urlCache[key]) return Promise.resolve(urlCache[key]);
     return getClip(key).then(function (d) {
       var pcm = new Int16Array(Math.round(0.3 * SR) + d.length + Math.round(0.1 * SR));
       put(pcm, d, 0.3);
+      var k = d.length - 1;
+      while (k > 0 && Math.abs(d[k]) < 0.02) k--;
+      wordEnd[key] = 0.3 + k / SR;
       urlCache[key] = URL.createObjectURL(wavBlob(pcm, SR));
       return urlCache[key];
     });
@@ -864,7 +875,7 @@ var STACK = ["4C", "2H", "7D", "3C", "4H", "6D", "AS", "5H", "9S", "2S", "QH", "
   }
 
   var live = { on: false, started: false, tok: 0, queue: [], cur: null, right: 0, wrong: 0, done: 0, total: 0,
-    sinceMissed: 0, drain: null, recent: [], tapMode: false, noMic: false, silent: 0, pending: null, L: null, tapWait: null, dont: null, onlyMissed: false, why: '', prime: null, primeStop: null, primed: false };
+    sinceMissed: 0, drain: null, recent: [], tapMode: false, noMic: false, silent: 0, pending: null, L: null, tapWait: null, dont: null, onlyMissed: false, why: '', prime: null, primeStop: null, primed: false, early: true, heardOnce: false, lag: 0.3 };
 
   function setHeard(t) { elHeard.textContent = t; }
   function showSpeak(on) { elSpeak.hidden = !on; elSpeak.disabled = false; elSpeak.textContent = 'Tap here, then say your answer'; }
@@ -934,7 +945,7 @@ var STACK = ["4C", "2H", "7D", "3C", "4H", "6D", "AS", "5H", "9S", "2S", "QH", "
 
   // One listening round for one question.
   function makeListener(item, secs, wantTap) {
-    var rec = null, done = false, timer = null, deb = null, noTap = null, heard = '', before = '', gotStart = false, endAt = 0, res;
+    var rec = null, done = false, timer = null, deb = null, noTap = null, heard = '', before = '', gotStart = false, endAt = 0, asked = 0, going = false, res;
     var promise = new Promise(function (r) { res = r; });
     function finish(r) {
       if (done) return; done = true;
@@ -959,6 +970,8 @@ var STACK = ["4C", "2H", "7D", "3C", "4H", "6D", "AS", "5H", "9S", "2S", "QH", "
     function begun() {
       if (gotStart) return;
       gotStart = true;
+      // Learn how long this phone takes to turn the microphone on.
+      if (!wantTap) live.lag = Math.max(0.05, Math.min(0.8, live.lag * 0.5 + (Date.now() - asked) / 1000 * 0.5));
       clearTimeout(timer);
       endAt = Date.now() + secs * 1000;
       timer = setTimeout(timeUp, secs * 1000);
@@ -966,7 +979,8 @@ var STACK = ["4C", "2H", "7D", "3C", "4H", "6D", "AS", "5H", "9S", "2S", "QH", "
       if (wantTap) elSpeak.textContent = 'Listening...';
     }
     function start() {
-      if (done || rec) return;
+      if (done || going) return;
+      going = true; asked = Date.now();
       clearTimeout(noTap);
       timer = setTimeout(timeUp, 5000);
       open();
@@ -1040,23 +1054,36 @@ var STACK = ["4C", "2H", "7D", "3C", "4H", "6D", "AS", "5H", "9S", "2S", "QH", "
     }
   }
 
-  async function listenOnce(item) {
+  // Run fn when the clip now playing reaches a time. Returns a stop function.
+  function atTime(url, sec, fn) {
+    var iv = setInterval(function () {
+      if (player.src === url && player.currentTime >= sec) { clearInterval(iv); fn(); }
+    }, 20);
+    return function () { clearInterval(iv); };
+  }
+
+  async function listenOnce(item, early) {
     if (!RecAPI || live.noMic) return { status: 'nomic' };
     var L, r;
     if (!live.tapMode) {
-      // Give the phone a moment to switch from playing sound to recording.
-      if ((await waitMs(500, false)) === 'abort') return { status: 'abort' };
-      L = makeListener(item, cfg.gap, false);
+      if (early) L = early;
+      else {
+        // Slower but safer: give the phone a moment to switch from playing sound to recording.
+        if ((await waitMs(500, false)) === 'abort') return { status: 'abort' };
+        L = makeListener(item, cfg.gap, false);
+      }
       live.L = L; L.start();
       r = await L.promise; live.L = null;
       if (r.status === 'none') {
         live.silent++;
-        if (live.silent < 2) return r;
+        if (live.silent < (live.heardOnce ? 4 : 2)) return r;
+        if (live.early) { live.early = false; live.silent = 0; return r; }
         // Two rounds in a row heard nothing: ask for a tap before each answer from now on.
         live.tapMode = true;
-        live.why = 'Nothing heard twice in a row. ';
+        live.why = 'Nothing heard several times in a row. ';
       } else if (r.status !== 'error') {
         live.silent = 0;
+        if (r.heard) live.heardOnce = true;
         return r;
       } else {
         live.tapMode = true;
@@ -1118,9 +1145,18 @@ var STACK = ["4C", "2H", "7D", "3C", "4H", "6D", "AS", "5H", "9S", "2S", "QH", "
       if (!item) { finishLive(); return; }
       live.cur = item;
       paintQuestion(item);
-      var url = await clipUrl(item.dir === 'n2c' ? 'n_' + item.pos : 'c_' + STACK[item.pos - 1]);
+      var key = item.dir === 'n2c' ? 'n_' + item.pos : 'c_' + STACK[item.pos - 1];
+      var url = await clipUrl(key);
       if (tok !== live.tok) return;
+      // Ask for the microphone just before the word ends, so it is on right when the word is over.
+      var early = null, unwatch = null;
+      if (RecAPI && !live.noMic && !live.tapMode && live.early) {
+        early = live.L = makeListener(item, cfg.gap, false);
+        unwatch = atTime(url, Math.max(0, wordEnd[key] - live.lag), early.start);
+      }
       var pr = await playUrl(url);
+      if (unwatch) unwatch();
+      if (early && (pr === 'blocked' || tok !== live.tok)) early.abort();
       if (tok !== live.tok) return;
       if (pr === 'blocked') { pauseLive('The phone blocked the sound. Tap play to continue.'); return; }
       var res;
@@ -1130,7 +1166,7 @@ var STACK = ["4C", "2H", "7D", "3C", "4H", "6D", "AS", "5H", "9S", "2S", "QH", "
         if (tok !== live.tok) return;
         res = w === 'dont' ? { status: 'wrong', heard: '' } : { status: 'nomic' };
       } else {
-        res = await listenOnce(item);
+        res = await listenOnce(item, early);
       }
       if (tok !== live.tok || res.status === 'abort') return;
       var ok = res.status === 'right';
@@ -1182,6 +1218,7 @@ var STACK = ["4C", "2H", "7D", "3C", "4H", "6D", "AS", "5H", "9S", "2S", "QH", "
     live.right = 0; live.wrong = 0; live.done = 0; live.sinceMissed = 0;
     live.drain = null; live.cur = null; live.recent = []; live.started = true;
     live.tapMode = false; live.noMic = false; live.silent = 0; live.why = '';
+    live.early = true; live.heardOnce = false;
   }
   function onPlayLive() {
     if (live.on) { pauseLive('Paused. Tap play to carry on.'); return; }
