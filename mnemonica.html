@@ -691,6 +691,7 @@ var STACK = ["4C", "2H", "7D", "3C", "4H", "6D", "AS", "5H", "9S", "2S", "QH", "
   function onPlay() {
     if (cfg.how === 'live') { onPlayLive(); return; }
     if (busy) return;
+    audioMode('playback');
     if (!plan || dirty) {
       try { player.src = SILENCE; var u = player.play(); if (u && u.catch) u.catch(function () {}); } catch (e) {}
       startPlayback();
@@ -918,7 +919,22 @@ var STACK = ["4C", "2H", "7D", "3C", "4H", "6D", "AS", "5H", "9S", "2S", "QH", "
   }
 
   // Tell iPhone this page both plays and records. Without it, sound playback can keep the microphone silent.
-  function audioMode(type) { try { if (navigator.audioSession) navigator.audioSession.type = type; } catch (e) {} }
+  // It is never switched back when listening stops: doing that while the microphone closes can leave it deaf until a reload.
+  function audioMode(type) { try { if (navigator.audioSession && navigator.audioSession.type !== type) navigator.audioSession.type = type; } catch (e) {} }
+
+  // Only one recognizer may be open. Close the old one fully before the next one starts.
+  var closing = null;
+  function closeRec(rec) {
+    if (!rec) return;
+    rec.onstart = rec.onresult = rec.onerror = rec.onsoundstart = rec.onspeechstart = null;
+    var mine = new Promise(function (res) {
+      var t = setTimeout(res, 700);
+      rec.onend = function () { clearTimeout(t); res(); };
+    }).then(function () { if (closing === mine) closing = null; });
+    closing = mine;
+    try { rec.abort(); } catch (e) {}
+  }
+  function whenFree(fn) { if (closing) closing.then(function () { whenFree(fn); }); else fn(); }
 
   // Turn the microphone on once inside the Play tap, so iPhone asks for permission there and not in the middle of a question.
   function primeMic() {
@@ -927,19 +943,22 @@ var STACK = ["4C", "2H", "7D", "3C", "4H", "6D", "AS", "5H", "9S", "2S", "QH", "
       function fin(v) {
         if (done) return; done = true; clearTimeout(to);
         if (live.primeStop === stop) live.primeStop = null;
-        if (rec) { rec.onstart = rec.onerror = rec.onend = null; try { rec.abort(); } catch (e) {} }
+        closeRec(rec); rec = null;
         res(v);
       }
       function stop() { fin('abort'); }
       live.primeStop = stop;
       to = setTimeout(function () { fin('nostart'); }, 20000);
-      try {
-        rec = new RecAPI(); rec.lang = 'en-US';
-        rec.onstart = function () { live.primed = true; fin('ok'); };
-        rec.onerror = function (e) { fin((e && e.error) || 'error'); };
-        rec.onend = function () { fin('nostart'); };
-        rec.start();
-      } catch (e) { fin('start'); }
+      whenFree(function () {
+        if (done) return;
+        try {
+          rec = new RecAPI(); rec.lang = 'en-US';
+          rec.onstart = function () { live.primed = true; fin('ok'); };
+          rec.onerror = function (e) { fin((e && e.error) || 'error'); };
+          rec.onend = function () { rec = null; fin('nostart'); };
+          rec.start();
+        } catch (e) { fin('start'); }
+      });
     });
   }
 
@@ -950,7 +969,7 @@ var STACK = ["4C", "2H", "7D", "3C", "4H", "6D", "AS", "5H", "9S", "2S", "QH", "
     function finish(r) {
       if (done) return; done = true;
       clearTimeout(timer); clearTimeout(deb); clearTimeout(noTap);
-      if (rec) { try { rec.onresult = rec.onerror = rec.onend = rec.onstart = null; rec.abort(); } catch (e) {} }
+      closeRec(rec); rec = null;
       if (live.dont === forceFn) live.dont = null;
       res(r);
     }
@@ -959,12 +978,6 @@ var STACK = ["4C", "2H", "7D", "3C", "4H", "6D", "AS", "5H", "9S", "2S", "QH", "
       if (!gotStart) { finish({ status: 'error', reason: 'nostart' }); return; }
       var v = heard ? judge(item, heard) : 'none';
       finish({ status: v === 'right' ? 'right' : heard ? 'wrong' : 'none', heard: heard });
-    }
-    function drop() {
-      if (!rec) return;
-      rec.onresult = rec.onerror = rec.onend = rec.onstart = null;
-      try { rec.abort(); } catch (e) {}
-      rec = null;
     }
     // The answer time counts from when the microphone is really on, not from when it was asked for.
     function begun() {
@@ -987,8 +1000,9 @@ var STACK = ["4C", "2H", "7D", "3C", "4H", "6D", "AS", "5H", "9S", "2S", "QH", "
     }
     // A new recognizer each time: iPhone Safari often stays deaf when an old one is started again.
     function open() {
+      closeRec(rec); rec = null;
+      whenFree(function () {
       if (done) return;
-      drop();
       try {
         rec = new RecAPI();
         // One answer per round: continuous listening is unreliable on iPhone Safari. onend opens another while time is left.
@@ -1020,6 +1034,7 @@ var STACK = ["4C", "2H", "7D", "3C", "4H", "6D", "AS", "5H", "9S", "2S", "QH", "
           finish({ status: 'error', reason: er || 'error' });
         };
         rec.onend = function () {
+          rec = null;
           if (done) return;
           before = heard;
           if (!gotStart || Date.now() < endAt - 700) setTimeout(open, 200);
@@ -1028,6 +1043,7 @@ var STACK = ["4C", "2H", "7D", "3C", "4H", "6D", "AS", "5H", "9S", "2S", "QH", "
       } catch (e) {
         finish({ status: 'error', reason: 'start' });
       }
+      });
     }
     live.dont = forceFn;
     if (wantTap) noTap = setTimeout(function () { if (!rec) finish({ status: 'none', heard: '' }); }, Math.max(4, secs) * 1000);
@@ -1208,7 +1224,7 @@ var STACK = ["4C", "2H", "7D", "3C", "4H", "6D", "AS", "5H", "9S", "2S", "QH", "
       }
     } catch (e) {}
   }
-  function releaseWake() { audioMode('auto'); try { if (wake) { wake.release(); wake = null; } } catch (e) {} }
+  function releaseWake() { try { if (wake) { wake.release(); wake = null; } } catch (e) {} }
 
   function initLive() {
     var items;
@@ -1295,36 +1311,40 @@ var STACK = ["4C", "2H", "7D", "3C", "4H", "6D", "AS", "5H", "9S", "2S", "QH", "
     } catch (e) { t.textContent = 'Could not play: ' + e.message; }
   });
   $('testMic').addEventListener('click', function () {
-    var t = $('micText'), b = this, rec, to, started = false, sound = false, words = '', err = '';
+    var t = $('micText'), b = this, rec = null, to, over = false, started = false, sound = false, words = '', err = '';
     if (live.on) pauseLive('Paused for the microphone check. Tap play to carry on.');
     try { player.pause(); } catch (e) {}
     if (!RecAPI) { t.textContent = 'This browser cannot hear you. On iPhone, open this page in the Safari app.'; return; }
     function end() {
-      if (!b.disabled) return;
-      clearTimeout(to); b.disabled = false; audioMode('auto');
-      if (rec) { rec.onstart = rec.onsoundstart = rec.onspeechstart = rec.onresult = rec.onerror = rec.onend = null; try { rec.abort(); } catch (e) {} }
+      if (over) return; over = true;
+      clearTimeout(to);
+      closeRec(rec); rec = null;
       if (words) t.textContent = 'It works. I heard: \u201c' + words + '\u201d';
       else if (err && err !== 'no-speech' && err !== 'aborted') t.textContent = micProblem(err) + ' (' + err + ')';
       else if (!started) t.textContent = micProblem('nostart') + ' (nostart)';
-      else if (sound) t.textContent = 'The microphone hears sound, but no words came back. (no-words)';
-      else t.textContent = 'The microphone turned on but heard only silence. (silence)';
+      else if (sound) t.textContent = 'The microphone hears sound, but no words came back. If you spoke clearly, reload this page and try again. (no-words)';
+      else t.textContent = 'The microphone turned on but heard only silence. If you did speak, reload this page and try again. (silence)';
+      whenFree(function () { b.disabled = false; });
     }
     b.disabled = true; t.textContent = 'Turning the microphone on. Tap Allow if your phone asks.';
     audioMode('play-and-record');
     to = setTimeout(end, 20000);
-    try {
-      rec = new RecAPI(); rec.lang = 'en-US'; rec.interimResults = true;
-      rec.onstart = function () { started = true; t.textContent = 'Listening. Say a card now.'; clearTimeout(to); to = setTimeout(end, 8000); };
-      rec.onsoundstart = rec.onspeechstart = function () { sound = true; };
-      rec.onresult = function (e) {
-        var last = e.results[e.results.length - 1];
-        words = last[0].transcript.trim(); t.textContent = '\u201c' + words + '\u201d';
-        if (last.isFinal) end();
-      };
-      rec.onerror = function (e) { err = (e && e.error) || 'error'; };
-      rec.onend = end;
-      rec.start();
-    } catch (e) { err = 'start'; end(); }
+    whenFree(function () {
+      try {
+        rec = new RecAPI(); rec.lang = 'en-US'; rec.interimResults = true;
+        rec.onstart = function () { started = true; live.primed = true; t.textContent = 'Listening. Say a card now.'; clearTimeout(to); to = setTimeout(end, 8000); };
+        rec.onsoundstart = rec.onspeechstart = function () { sound = true; };
+        rec.onresult = function (e) {
+          var last = e.results[e.results.length - 1];
+          words = last[0].transcript.trim(); t.textContent = '\u201c' + words + '\u201d';
+          // After the final words, let the phone close the microphone by itself.
+          if (last.isFinal) { clearTimeout(to); to = setTimeout(end, 1500); }
+        };
+        rec.onerror = function (e) { err = (e && e.error) || 'error'; };
+        rec.onend = function () { rec = null; end(); };
+        rec.start();
+      } catch (e) { err = 'start'; end(); }
+    });
   });
   elSpeak.addEventListener('click', function () { if (live.tapWait) live.tapWait(); });
   elDont.addEventListener('click', function () {
