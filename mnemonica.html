@@ -181,6 +181,8 @@ select:disabled, input:disabled { opacity: 0.5; }
 .stepper { display: grid; grid-template-columns: 46px minmax(0, 1fr) 46px; align-items: center; gap: 4px; }
 .stepper .btn { min-height: 46px; padding: 0; font-size: 1.3rem; touch-action: manipulation; }
 .stepper output { text-align: center; font-weight: 600; white-space: nowrap; font-variant-numeric: tabular-nums; }
+input[type="range"] { width: 100%; min-width: 0; height: 46px; margin: 0; accent-color: var(--brass); cursor: pointer; }
+.field label output { float: right; letter-spacing: 0; font-variant-numeric: tabular-nums; color: var(--fg); }
 .chips { display: flex; flex-wrap: wrap; gap: 8px; }
 .chip {
   min-height: 40px;
@@ -244,15 +246,22 @@ select:disabled, input:disabled { opacity: 0.5; }
 .pile { border-top: 1.5px solid var(--line); padding-top: 14px; display: grid; gap: 10px; }
 .pilehead { display: flex; justify-content: space-between; gap: 12px; align-items: baseline; }
 .pilehead span { color: var(--muted); font-size: 0.9rem; }
+.panel .pilehead h2 { font-size: 1.05rem; }
+.backbtn { justify-self: start; min-height: 44px; }
+.misslist { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.misslist li { display: flex; justify-content: space-between; gap: 12px; padding: 10px 12px; border: 1.5px solid var(--line); border-radius: 10px; background: var(--bg); font-variant-numeric: tabular-nums; }
+.misslist span { color: var(--muted); font-size: 0.9rem; }
+.misslist .learned span { color: var(--ok); }
 .foot { margin: 0; color: var(--muted); font-size: 0.8rem; text-align: center; }
 </style>
 </head>
 <body>
 <main class="app">
   <header>
-    <h1>Mnemonica trainer</h1>
-    <p class="sub">Tamariz stack, 52 cards. Say your answers out loud, or play it as a hands-free audio track.</p>
+    <h1 id="title">Mnemonica trainer</h1>
+    <p class="sub" id="sub">Tamariz stack, 52 cards. Say your answers out loud, or play it as a hands-free audio track.</p>
   </header>
+  <button class="btn quiet backbtn" id="missBack" type="button" hidden>‹ Back to main screen</button>
 
   <section class="stage" aria-label="Current card">
     <div class="pos"><span class="lab">Position</span><span class="num hidden" id="posNum">?</span></div>
@@ -283,7 +292,26 @@ select:disabled, input:disabled { opacity: 0.5; }
     <button class="btn" id="dont" type="button">I don't know</button>
   </div>
 
-  <section class="panel" aria-label="Practice settings">
+  <section class="panel" id="pileBox" aria-label="Missed cards">
+    <div class="pilehead"><h2>Missed cards</h2><span id="pileText">None</span></div>
+    <div class="row2">
+      <button class="btn" id="pileGo" type="button">Test missed</button>
+      <button class="btn quiet" id="pileClear" type="button">Clear learned</button>
+    </div>
+    <p class="mictext">A card counts as learned after two right answers in a row.</p>
+  </section>
+
+  <section class="panel" id="missPanel" aria-label="Test your missed cards" hidden>
+    <div class="pilehead"><h2>Go through them</h2><span id="missText"></span></div>
+    <div class="row2">
+      <button class="btn" id="miss1" type="button">Once</button>
+      <button class="btn" id="miss10" type="button">10 times</button>
+    </div>
+    <ul class="misslist" id="missList"></ul>
+    <button class="btn quiet" id="missEmpty" type="button">Remove all, learned or not</button>
+  </section>
+
+  <section class="panel" id="setPanel" aria-label="Practice settings">
     <h2>What to practise</h2>
     <div class="field">
       <label for="how">How</label>
@@ -366,27 +394,42 @@ select:disabled, input:disabled { opacity: 0.5; }
       <div class="grid" id="suitGrid"></div>
     </div>
     <div class="pile">
-      <div class="pilehead"><b>Sound check</b><span id="testText">Hear a beep and a spoken card</span></div>
-      <button class="btn" id="testSnd" type="button">Test the sound</button>
-    </div>
-    <div class="pile">
       <div class="pilehead"><b>Microphone check</b></div>
       <p class="mictext" id="micText" role="status">Tap the button, then say any card out loud.</p>
       <button class="btn" id="testMic" type="button">Test the microphone</button>
     </div>
-    <div class="pile" id="pileBox">
-      <div class="pilehead"><b>Missed pile</b><span id="pileText">Empty</span></div>
-      <div class="row2">
-        <button class="btn" id="pileGo" type="button">Practise missed only</button>
-        <button class="btn quiet" id="pileClear" type="button">Clear pile</button>
-      </div>
-    </div>
   </section>
 
-  <details class="stack">
+  <details class="stack" id="stackBox">
     <summary>The stack <span>tap a card to start there</span></summary>
     <div class="grid" id="grid"></div>
   </details>
+
+  <section class="panel" id="sndPanel" aria-label="Sounds">
+    <h2>Sounds</h2>
+    <div class="row2">
+      <div class="field">
+        <label for="okSnd">Correct sound</label>
+        <select id="okSnd"></select>
+      </div>
+      <div class="field">
+        <label for="okVol">Volume <output id="okVolText" for="okVol"></output></label>
+        <input id="okVol" type="range" min="0" max="100" step="5">
+      </div>
+    </div>
+    <div class="row2">
+      <div class="field">
+        <label for="badSnd">Incorrect sound</label>
+        <select id="badSnd"></select>
+      </div>
+      <div class="field">
+        <label for="badVol">Volume <output id="badVolText" for="badVol"></output></label>
+        <input id="badVol" type="range" min="0" max="100" step="5">
+      </div>
+    </div>
+    <button class="btn" id="testSnd" type="button">Test both sounds</button>
+    <p class="mictext" id="testText" role="status">Plays the correct sound, then the incorrect sound.</p>
+  </section>
 
   <p class="foot">Voice quiz: keep the screen on and use Safari. Audio track: keeps going when the screen locks.</p>
 </main>
@@ -453,7 +496,7 @@ var STACK = ["4C", "2H", "7D", "3C", "4H", "6D", "AS", "5H", "9S", "2S", "QH", "
     elHow.value = cfg.how; elMode.value = cfg.mode; elOrder.value = cfg.order; showGap();
     elFrom.value = cfg.from; elTo.value = cfg.to; elPasses.value = String(cfg.passes);
     elMode.options[0].disabled = cfg.how === 'live';
-    $('pileBox').hidden = cfg.how !== 'live';
+    showPage();
     elSuit.value = cfg.suit;
     elFrom.disabled = elTo.disabled = !!cfg.suit;
     showSuitList();
@@ -638,6 +681,11 @@ var STACK = ["4C", "2H", "7D", "3C", "4H", "6D", "AS", "5H", "9S", "2S", "QH", "
 
   function markDirty() {
     dirty = true;
+    if (onMissedPage()) {
+      if (!live.on) elHint.textContent = pileKeys().length ? 'Choose once or 10 times below. The cards come up in a random order.' : 'You have no missed cards.';
+      syncLive();
+      return;
+    }
     if (cfg.how === 'live') {
       var ln = basePositions(cfg).length * cfg.passes;
       var msg = (cfg.suit ? 'All the ' + SUIT_NAME[cfg.suit] + ', ' : '') + ln + (ln === 1 ? ' question. ' : ' questions. ');
@@ -689,6 +737,7 @@ var STACK = ["4C", "2H", "7D", "3C", "4H", "6D", "AS", "5H", "9S", "2S", "QH", "
   }
 
   function onPlay() {
+    tester.pause();
     if (cfg.how === 'live') { onPlayLive(); return; }
     if (busy) return;
     audioMode('playback');
@@ -737,6 +786,7 @@ var STACK = ["4C", "2H", "7D", "3C", "4H", "6D", "AS", "5H", "9S", "2S", "QH", "
   var elHeard = $('heard'), elLiveRow = $('liveRow'), elSpeak = $('speak'), elDont = $('dont');
   var elStage = document.querySelector('.stage');
   var elPileText = $('pileText'), elPileGo = $('pileGo'), elPileClear = $('pileClear');
+  var missRounds = 1; // how many times the missed page goes through the cards
 
   // What was said, turned into a card or a number.
   var NUM_UNITS = { zero: 0, one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10, eleven: 11, twelve: 12, thirteen: 13, fourteen: 14, fifteen: 15, sixteen: 16, seventeen: 17, eighteen: 18, nineteen: 19 };
@@ -825,15 +875,28 @@ var STACK = ["4C", "2H", "7D", "3C", "4H", "6D", "AS", "5H", "9S", "2S", "QH", "
   function keyItem(k) { var p = k.split(':'); return { dir: p[0], pos: parseInt(p[1], 10) }; }
   function pileKeys() { return Object.keys(missed).sort(function (a, b) { return missed[a].t - missed[b].t; }); }
   function inRange(k) { var p = keyItem(k).pos; return cfg.suit ? STACK[p - 1].charAt(1) === cfg.suit : (p >= cfg.from && p <= cfg.to); }
+  function isLearned(k) { return (missed[k].streak || 0) >= 2; }
+  function weakKeys() { return pileKeys().filter(function (k) { return !isLearned(k); }); }
+  function pileCount() {
+    var n = pileKeys().length, done = n - weakKeys().length;
+    return n ? n + (n === 1 ? ' card' : ' cards') + (done ? ', ' + done + ' learned' : '') : 'None';
+  }
   function updatePile() {
-    var n = pileKeys().length;
-    elPileText.textContent = n ? n + (n === 1 ? ' item' : ' items') : 'Empty';
-    elPileGo.disabled = !n; elPileClear.disabled = !n;
+    var keys = pileKeys(), n = keys.length, done = n - weakKeys().length;
+    elPileText.textContent = $('missText').textContent = pileCount();
+    elPileGo.disabled = $('miss1').disabled = $('miss10').disabled = !n;
+    elPileClear.disabled = !done;
+    $('missEmpty').hidden = !n;
+    $('missList').innerHTML = n ? keys.map(function (k) {
+      var it = keyItem(k), code = STACK[it.pos - 1], cd = rankOf(code) + SUIT[code.charAt(1)] + '\ufe0e';
+      return '<li' + (isLearned(k) ? ' class="learned"' : '') + '><b>' + (it.dir === 'n2c' ? it.pos + ' \u2192 ' + cd : cd + ' \u2192 ' + it.pos) + '</b><span>' +
+        (isLearned(k) ? '\u2713 Learned' : missed[k].streak ? '1 right, 1 to go' : 'Still learning') + '</span></li>';
+    }).join('') : '<li><span>Nothing here. Cards you miss in the voice quiz show up on this page.</span></li>';
   }
   function noteResult(item, ok) {
     var k = mkKey(item);
     if (ok) {
-      if (missed[k]) { missed[k].streak = (missed[k].streak || 0) + 1; if (missed[k].streak >= 2) delete missed[k]; }
+      if (missed[k]) missed[k].streak = (missed[k].streak || 0) + 1; // stays, marked learned, until it is cleared
     } else {
       missed[k] = { streak: 0, t: Date.now() };
     }
@@ -854,24 +917,60 @@ var STACK = ["4C", "2H", "7D", "3C", "4H", "6D", "AS", "5H", "9S", "2S", "QH", "
       return urlCache[key];
     });
   }
-  function toneUrl(name) {
-    var k = 'tone_' + name;
-    if (urlCache[k]) return urlCache[k];
-    var spec = name === 'ok' ? [[660, 0.12], [990, 0.22]] : [[180, 0.4]];
-    var lead = Math.round(0.3 * SR), total = lead + Math.round(0.1 * SR), i, j;
-    spec.forEach(function (s) { total += Math.round(s[1] * SR); });
-    var pcm = new Int16Array(total), pos = lead;
-    spec.forEach(function (s) {
-      var n = Math.round(s[1] * SR);
-      for (j = 0; j < n; j++) {
-        var env = Math.min(1, j / (0.01 * SR), (n - j) / (0.03 * SR));
-        var ph = 2 * Math.PI * s[0] * j / SR;
-        var v = name === 'ok' ? Math.sin(ph) : (Math.sin(ph) + 0.5 * Math.sin(2 * ph) + 0.3 * Math.sin(3 * ph)) / 1.8;
-        pcm[pos + j] = Math.round(v * env * 0.5 * 32767);
+  // Right and wrong sounds. Each note is [start seconds, pitch, length, shape]; a third pitch value slides the note to it.
+  var SOUNDS = {
+    ok: [
+      { id: 'chime', name: 'Two-note chime', notes: [[0, 660, 0.12, 'sine'], [0.12, 990, 0.22, 'sine']] },
+      { id: 'ding', name: 'Ding', notes: [[0, 1175, 0.6, 'bell']] },
+      { id: 'bell', name: 'Soft bell', notes: [[0, 587, 0.8, 'bell']] },
+      { id: 'sparkle', name: 'Sparkle', notes: [[0, 1047, 0.25, 'bell'], [0.08, 1319, 0.25, 'bell'], [0.16, 1568, 0.45, 'bell']] },
+      { id: 'pop', name: 'Pop', notes: [[0, 420, 0.09, 'pluck', 900]] },
+      { id: 'off', name: 'No sound', notes: [] }
+    ],
+    bad: [
+      { id: 'soft', name: 'Two soft notes', notes: [[0, 440, 0.18, 'sine'], [0.18, 330, 0.3, 'sine']] },
+      { id: 'low', name: 'Low bell', notes: [[0, 262, 0.7, 'bell']] },
+      { id: 'knock', name: 'Double knock', notes: [[0, 240, 0.1, 'pluck', 150], [0.16, 240, 0.1, 'pluck', 150]] },
+      { id: 'drop', name: 'Falling tone', notes: [[0, 520, 0.4, 'sine', 240]] },
+      { id: 'buzz', name: 'Low buzz (original)', notes: [[0, 180, 0.4, 'buzz']] },
+      { id: 'off', name: 'No sound', notes: [] }
+    ]
+  };
+  function findSound(kind, id) {
+    return SOUNDS[kind].filter(function (x) { return x.id === id; })[0] || SOUNDS[kind][0];
+  }
+  var snd = (function () {
+    var c = {};
+    try { c = JSON.parse(localStorage.getItem('mnemonica.sounds') || '{}') || {}; } catch (e) { c = {}; }
+    return { ok: findSound('ok', c.ok).id, okVol: clampInt(c.okVol, 0, 100, 50), bad: findSound('bad', c.bad).id, badVol: clampInt(c.badVol, 0, 100, 50) };
+  })();
+  function soundLength(kind) {
+    return findSound(kind, snd[kind]).notes.reduce(function (m, n) { return Math.max(m, n[0] + n[2]); }, 0.3);
+  }
+  // The volume is built into the sound itself, because iPhone ignores the volume a web page asks for.
+  function addSound(pcm, kind, startSec) {
+    var vol = snd[kind + 'Vol'] / 100 * 0.95;
+    findSound(kind, snd[kind]).notes.forEach(function (note) {
+      var off = Math.round((startSec + note[0]) * SR), n = Math.round(note[2] * SR), shape = note[3], ph = 0;
+      for (var j = 0; j < n && off + j < pcm.length; j++) {
+        var f = note[4] ? note[1] + (note[4] - note[1]) * j / n : note[1];
+        ph += 2 * Math.PI * f / SR;
+        var env = Math.min(1, j / ((shape === 'pluck' ? 0.003 : 0.01) * SR), (n - j) / (0.03 * SR)), v = Math.sin(ph);
+        if (shape === 'bell') { env *= Math.exp(-4.5 * j / n); v = (v + 0.35 * Math.sin(2 * ph) + 0.15 * Math.sin(3 * ph)) / 1.3; }
+        else if (shape === 'pluck') env *= Math.exp(-3 * j / n);
+        else if (shape === 'buzz') v = (v + 0.5 * Math.sin(2 * ph) + 0.3 * Math.sin(3 * ph)) / 1.8;
+        var x = pcm[off + j] + v * env * vol * 32767;
+        pcm[off + j] = Math.max(-32767, Math.min(32767, Math.round(x)));
       }
-      pos += n;
     });
-    urlCache[k] = URL.createObjectURL(wavBlob(pcm, SR));
+  }
+  function toneUrl(kind) {
+    var k = ['tone', kind, snd[kind], snd[kind + 'Vol']].join('_');
+    if (!urlCache[k]) {
+      var pcm = new Int16Array(Math.ceil((0.3 + soundLength(kind) + 0.1) * SR));
+      addSound(pcm, kind, 0.3);
+      urlCache[k] = URL.createObjectURL(wavBlob(pcm, SR));
+    }
     return urlCache[k];
   }
 
@@ -1134,17 +1233,17 @@ var STACK = ["4C", "2H", "7D", "3C", "4H", "6D", "AS", "5H", "9S", "2S", "QH", "
     lastPaint = 'live';
     paintStage(item.pos, item.dir === 'n2c', item.dir === 'c2n');
     setHeard('');
-    elCardOf.textContent = 'Question ' + (live.done + 1);
+    elCardOf.textContent = item.round && missRounds > 1 ? 'Round ' + item.round + ' of ' + missRounds : 'Question ' + (live.done + 1);
     elTime.textContent = '\u2713 ' + live.right + '   \u2717 ' + live.wrong;
     elBar.style.width = Math.min(100, (live.done / Math.max(1, live.total)) * 100) + '%';
   }
 
   function nextItem() {
-    var pile = live.onlyMissed ? [] : pileKeys().filter(function (k) { return inRange(k) && live.recent.indexOf(k) < 0; });
+    var pile = live.onlyMissed ? [] : weakKeys().filter(function (k) { return inRange(k) && live.recent.indexOf(k) < 0; });
     if (pile.length && live.sinceMissed >= 5 && live.queue.length) { live.sinceMissed = 0; return keyItem(pile[0]); }
     if (live.queue.length) { live.sinceMissed++; return live.queue.shift(); }
     if (live.onlyMissed) return null;
-    if (!live.drain) live.drain = pileKeys().filter(inRange).map(keyItem);
+    if (!live.drain) live.drain = weakKeys().filter(inRange).map(keyItem);
     return live.drain.length ? live.drain.shift() : null;
   }
 
@@ -1228,7 +1327,16 @@ var STACK = ["4C", "2H", "7D", "3C", "4H", "6D", "AS", "5H", "9S", "2S", "QH", "
 
   function initLive() {
     var items;
-    if (live.onlyMissed) items = shuffle(pileKeys().map(keyItem));
+    live.onlyMissed = onMissedPage();
+    if (live.onlyMissed) {
+      items = [];
+      for (var r = 1; r <= missRounds; r++) {
+        var set = shuffle(pileKeys().map(keyItem));
+        // Never ask the same card twice in a row where one round meets the next.
+        if (items.length && set.length > 1 && mkKey(set[0]) === mkKey(items[items.length - 1])) set.push(set.shift());
+        set.forEach(function (x) { x.round = r; items.push(x); });
+      }
+    }
     else items = makeCycles(cfg).map(function (c) { return { pos: c.pos, dir: c.dir }; });
     live.queue = items; live.total = items.length;
     live.right = 0; live.wrong = 0; live.done = 0; live.sinceMissed = 0;
@@ -1266,10 +1374,12 @@ var STACK = ["4C", "2H", "7D", "3C", "4H", "6D", "AS", "5H", "9S", "2S", "QH", "
     startLoop();
   }
   function finishLive() {
+    var wasMissed = live.onlyMissed;
     live.on = false; live.started = false; live.cur = null; live.onlyMissed = false;
     releaseWake();
-    var left = pileKeys().length;
-    elHint.textContent = 'Finished. ' + live.right + ' right, ' + live.wrong + ' missed.' + (left ? ' ' + left + ' still in the missed pile.' : '') + ' Tap play to go again.';
+    var left = weakKeys().length, learned = pileKeys().length - left;
+    elHint.textContent = 'Finished. ' + live.right + ' right, ' + live.wrong + ' missed.' + (left ? ' ' + left + ' missed ' + (left === 1 ? 'card' : 'cards') + ' still to learn.' : '') +
+      (wasMissed && learned ? ' ' + learned + ' learned: clear ' + (learned === 1 ? 'it' : 'them') + ' on the main screen.' : '') + ' Tap play to go again.';
     elBar.style.width = '100%';
     updatePile();
     syncLive();
@@ -1289,30 +1399,56 @@ var STACK = ["4C", "2H", "7D", "3C", "4H", "6D", "AS", "5H", "9S", "2S", "QH", "
     elPlay.disabled = false;
     elPrev.disabled = true; elNext.disabled = !live.on;
     elLiveRow.hidden = !live.on;
+    $('missPanel').hidden = !onMissedPage() || live.on; // the list would give the answers away
     if (!live.started) {
       if (lastPaint !== 'idle') { elStage.className = 'stage'; paintStage(1, false, false); lastPaint = 'idle'; }
       elBar.style.width = '0%'; elCardOf.textContent = 'Not started'; elTime.textContent = '';
     }
   }
 
-  $('testSnd').addEventListener('click', function () {
-    // Plays inside the tap itself, so the phone allows it.
-    var t = $('testText');
-    try {
-      live.tok++; abortAll(); live.on = false; releaseWake();
-      player.onerror = function () { t.textContent = 'The phone refused the sound. Is a call or another app using the audio?'; };
-      player.src = toneUrl('ok');
-      var p = player.play();
-      t.textContent = 'You should hear a beep now.';
-      if (p && p.then) p.then(function () {
-        t.textContent = 'Beep played. If you heard nothing, check volume and any call or Bluetooth.';
-      }).catch(function (e) { t.textContent = 'Blocked: ' + (e && e.name ? e.name : 'unknown') + '. Hang up any call and try again.'; });
-      syncLive();
-    } catch (e) { t.textContent = 'Could not play: ' + e.message; }
+  // ---- Sound settings ----
+  // Each change plays the new sound right away. A slider waits until it is let go.
+  ['ok', 'bad'].forEach(function (kind) {
+    var pick = $(kind + 'Snd'), vol = $(kind + 'Vol'), text = $(kind + 'VolText');
+    SOUNDS[kind].forEach(function (x) { pick.add(new Option(x.name, x.id)); });
+    pick.value = snd[kind]; vol.value = snd[kind + 'Vol'];
+    function show() { text.textContent = snd[kind + 'Vol'] + '%'; vol.disabled = snd[kind] === 'off'; }
+    function change() {
+      snd[kind] = pick.value; snd[kind + 'Vol'] = clampInt(vol.value, 0, 100, 50);
+      try { localStorage.setItem('mnemonica.sounds', JSON.stringify(snd)); } catch (e) {}
+      show();
+    }
+    pick.addEventListener('change', function () { change(); playSounds([kind]); });
+    vol.addEventListener('input', change);
+    vol.addEventListener('change', function () { change(); playSounds([kind]); });
+    show();
   });
+  // The sounds are one clip on a player of their own, so one tap is enough and an audio track keeps its place.
+  var tester = new Audio(), testUrl = '';
+  function playSounds(kinds) {
+    var t = $('testText'), at = 0.3, starts = [];
+    if (live.on) pauseLive('Paused to play the sound. Tap play to carry on.');
+    try { player.pause(); } catch (e) {}
+    try {
+      kinds.forEach(function (k) { starts.push(at); at += soundLength(k) + 0.6; });
+      var pcm = new Int16Array(Math.ceil((at - 0.4) * SR));
+      kinds.forEach(function (k, i) { addSound(pcm, k, starts[i]); });
+      var label = function (i) { t.textContent = (kinds[i] === 'ok' ? 'Correct: ' : 'Incorrect: ') + findSound(kinds[i], snd[kinds[i]]).name; };
+      if (testUrl) URL.revokeObjectURL(testUrl);
+      testUrl = URL.createObjectURL(wavBlob(pcm, SR));
+      tester.src = testUrl;
+      tester.ontimeupdate = function () { if (starts.length > 1 && !tester.ended && tester.currentTime >= starts[1] - 0.15) label(1); };
+      tester.onended = function () { t.textContent = 'Heard nothing? Check the volume, silent mode, and any call or Bluetooth.'; };
+      label(0);
+      var p = tester.play();
+      if (p && p.catch) p.catch(function (e) { if (e && e.name === 'AbortError') return; t.textContent = 'The phone blocked the sound. Hang up any call and tap Test both sounds.'; });
+    } catch (e) { t.textContent = 'Could not play: ' + e.message; }
+  }
+  $('testSnd').addEventListener('click', function () { playSounds(['ok', 'bad']); });
   $('testMic').addEventListener('click', function () {
     var t = $('micText'), b = this, rec = null, to, over = false, started = false, sound = false, words = '', err = '';
     if (live.on) pauseLive('Paused for the microphone check. Tap play to carry on.');
+    tester.pause();
     try { player.pause(); } catch (e) {}
     if (!RecAPI) { t.textContent = 'This browser cannot hear you. On iPhone, open this page in the Safari app.'; return; }
     function end() {
@@ -1350,12 +1486,40 @@ var STACK = ["4C", "2H", "7D", "3C", "4H", "6D", "AS", "5H", "9S", "2S", "QH", "
   elDont.addEventListener('click', function () {
     if (live.dont) live.dont();
   });
-  elPileGo.addEventListener('click', function () {
-    if (!pileKeys().length) return;
-    resetLive(); live.onlyMissed = true; onPlayLive();
+  // ---- Missed cards page ----
+  // The page is part of the address (#missed), so the phone's back swipe returns to the main screen.
+  function onMissedPage() { return cfg.how === 'live' && location.hash === '#missed'; }
+  function showPage() {
+    var m = onMissedPage();
+    $('title').textContent = m ? 'Missed cards' : 'Mnemonica trainer';
+    $('sub').hidden = m; $('missBack').hidden = !m;
+    $('pileBox').hidden = m || cfg.how !== 'live';
+    $('setPanel').hidden = $('stackBox').hidden = $('sndPanel').hidden = m;
+    $('missPanel').hidden = !m || live.on;
+  }
+  window.addEventListener('hashchange', function () {
+    tester.pause();
+    if (cfg.how === 'live') resetLive();
+    showPage(); markDirty();
+    window.scrollTo(0, 0);
+  });
+  elPileGo.addEventListener('click', function () { location.hash = 'missed'; });
+  $('missBack').addEventListener('click', function () { location.hash = ''; });
+  [['miss1', 1], ['miss10', 10]].forEach(function (x) {
+    $(x[0]).addEventListener('click', function () {
+      if (!pileKeys().length) return;
+      tester.pause();
+      resetLive(); missRounds = x[1]; onPlayLive();
+      window.scrollTo(0, 0);
+    });
   });
   elPileClear.addEventListener('click', function () {
-    missed = {}; saveMissed(); updatePile();
+    pileKeys().filter(isLearned).forEach(function (k) { delete missed[k]; });
+    saveMissed(); updatePile();
+  });
+  $('missEmpty').addEventListener('click', function () {
+    if (!window.confirm('Remove every card from your missed cards, including ones you have not learned yet?')) return;
+    missed = {}; saveMissed(); updatePile(); resetLive(); markDirty();
   });
   document.addEventListener('visibilitychange', function () {
     if (cfg.how !== 'live') return;
